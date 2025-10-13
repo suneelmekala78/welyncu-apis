@@ -33,7 +33,7 @@ export const sendVerificationEmail = async (user, res) => {
     category: "Email Verification",
   };
 
-  try {
+  try { 
     transporter
       .sendMail(mailOptions)
       .then(() => {

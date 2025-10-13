@@ -67,7 +67,12 @@ export const createPost = async (req, res, next) => {
 
 export const getPosts = async (req, res, next) => {
   try {
-    const allPosts = await Posts.find().sort({ createdAt: -1 });
+    const allPosts = await Posts.find()
+      .populate({
+        path: "user",
+        select: "_id fullName profileUrl", // Select only the necessary fields
+      })
+      .sort({ createdAt: -1 });
 
     return res.status(200).json({
       sucess: "success",
@@ -353,5 +358,32 @@ export const replyPostComment = async (req, res, next) => {
   } catch (error) {
     console.log(error);
     res.status(404).json({ message: error.message });
+  }
+};
+
+export const updatePostUser = async (req, res) => {
+  try {
+    const { postId, userId } = req.body;
+
+    if (!postId || !userId) {
+      return res
+        .status(400)
+        .json({ message: "postId and userId are required" });
+    }
+
+    const post = await Posts.findById(postId);
+    if (!post) {
+      return res.status(404).json({ message: "Post not found" });
+    }
+
+    post.user = userId;
+    await post.save();
+
+    res
+      .status(200)
+      .json({ message: "User ID added to post successfully", post });
+  } catch (error) {
+    console.error("Error updating post user id:", error);
+    res.status(500).json({ message: "Internal server error" });
   }
 };

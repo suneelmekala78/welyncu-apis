@@ -1,7 +1,7 @@
 import mongoose, { Schema } from "mongoose";
 
 // schema
-const postSchema = new mongoose.Schema(
+const postSchema = new mongoose.Schema( 
   {
     user: { type: Schema.Types.ObjectId, ref: "Users" },
     style: { type: String },
