@@ -1,5 +1,7 @@
 import Users from "../models/userModel.js";
 import { uploadFile } from "../services/s3Service.js";
+import Conversation from "../models/conversationModel.js";
+import { createNotification } from "./notificationController.js";
 
 //==== User Details POST ====
 
@@ -519,6 +521,12 @@ export const sendConnectionRequest = async (req, res) => {
         .json({ status: "fail", message: "UserId or TargetUserId not found!" });
     }
 
+    if (String(userId) === String(targetUserId)) {
+      return res
+        .status(400)
+        .json({ status: "fail", message: "You cannot connect with yourself" });
+    }
+
     const user = await Users.findById(userId);
     const targetUser = await Users.findById(targetUserId);
 
@@ -552,11 +560,24 @@ export const sendConnectionRequest = async (req, res) => {
     // Add to connection requests
     targetUser.connectionRequests.push(userId);
 
+    // Track sent request on sender side
+    if (!user.sendedConnectionRequests.includes(targetUserId)) {
+      user.sendedConnectionRequests.push(targetUserId);
+    }
+
     // Increment the weekly connection requests count
     user.weeklyConnectionRequests.count += 1;
 
     await targetUser.save();
     await user.save();
+
+    // Create notification
+    await createNotification({
+      recipient: targetUserId,
+      sender: userId,
+      type: "connection_request",
+      message: `${user.fullName} sent you a connection request`,
+    });
 
     return res
       .status(200)
@@ -610,8 +631,30 @@ export const acceptConnectionRequest = async (req, res) => {
       (id) => id.toString() !== targetUserId
     );
 
+    // Remove from sender's sent requests
+    targetUser.sendedConnectionRequests = targetUser.sendedConnectionRequests.filter(
+      (id) => id.toString() !== userId
+    );
+
+    // Create a conversation for the newly connected users if none exists.
+    const existingConversation = await Conversation.findOne({
+      members: { $all: [userId, targetUserId] },
+    });
+
+    if (!existingConversation) {
+      await Conversation.create({ members: [userId, targetUserId] });
+    }
+
     await user.save();
     await targetUser.save();
+
+    // Create notification
+    await createNotification({
+      recipient: targetUserId,
+      sender: userId,
+      type: "connection_accepted",
+      message: `${user.fullName} accepted your connection request`,
+    });
 
     res
       .status(200)
@@ -626,7 +669,8 @@ export const acceptConnectionRequest = async (req, res) => {
 };
 
 export const rejectConnectionRequest = async (req, res) => {
-  const { userId, targetUserId } = req.body;
+  const { targetUserId } = req.body;
+  const { userId } = req.user;
 
   try {
     if (!userId || !targetUserId) {
@@ -636,6 +680,7 @@ export const rejectConnectionRequest = async (req, res) => {
     }
 
     const user = await Users.findById(userId);
+    const targetUser = await Users.findById(targetUserId);
 
     if (!user) {
       return res
@@ -647,6 +692,14 @@ export const rejectConnectionRequest = async (req, res) => {
     user.connectionRequests = user.connectionRequests.filter(
       (id) => id.toString() !== targetUserId
     );
+
+    // Also clean up sender's sent requests
+    if (targetUser) {
+      targetUser.sendedConnectionRequests = targetUser.sendedConnectionRequests.filter(
+        (id) => id.toString() !== userId
+      );
+      await targetUser.save();
+    }
 
     await user.save();
 
@@ -663,7 +716,8 @@ export const rejectConnectionRequest = async (req, res) => {
 };
 
 export const followUser = async (req, res) => {
-  const { userId, targetUserId } = req.body;
+  const { targetUserId } = req.body;
+  const { userId } = req.user;
 
   try {
     if (!userId || !targetUserId) {
@@ -695,6 +749,14 @@ export const followUser = async (req, res) => {
     await user.save();
     await targetUser.save();
 
+    // Create notification
+    await createNotification({
+      recipient: targetUserId,
+      sender: userId,
+      type: "follow",
+      message: `${user.fullName} started following you`,
+    });
+
     res
       .status(200)
       .json({ status: "success", message: "User followed successfully" });
@@ -708,7 +770,8 @@ export const followUser = async (req, res) => {
 };
 
 export const unfollowUser = async (req, res) => {
-  const { userId, targetUserId } = req.body;
+  const { targetUserId } = req.body;
+  const { userId } = req.user;
 
   try {
     if (!userId || !targetUserId) {
@@ -1192,6 +1255,45 @@ export const deleteSkill = async (req, res) => {
   }
 };
 
+export const addReview = async (req, res) => {
+  try {
+    const { targetUserId, rating, text } = req.body;
+    const reviewerId = req.user.userId;
+
+    if (!targetUserId || !rating || !text) {
+      return res.status(400).json({ status: "fail", message: "Provide all fields" });
+    }
+
+    if (reviewerId === targetUserId) {
+      return res.status(400).json({ status: "fail", message: "Cannot review yourself" });
+    }
+
+    const targetUser = await Users.findById(targetUserId);
+    if (!targetUser) {
+      return res.status(404).json({ status: "fail", message: "User not found" });
+    }
+
+    const reviewer = await Users.findById(reviewerId).select("fullName profileUrl headline");
+
+    const review = {
+      reviewerId,
+      reviewerName: reviewer.fullName,
+      reviewerProfileUrl: reviewer.profileUrl,
+      reviewerHeadline: reviewer.headline,
+      rating: Math.min(5, Math.max(1, Number(rating))),
+      text,
+      createdAt: new Date(),
+    };
+
+    targetUser.reviews.push(review);
+    await targetUser.save();
+
+    return res.status(200).json({ status: "success", message: "Review added", review });
+  } catch (error) {
+    return res.status(500).json({ status: "fail", message: error.message });
+  }
+};
+
 //==== User Controller GET ====
 
 export const getUsers = async (req, res) => {
@@ -1276,6 +1378,130 @@ export const getCurrentUser = async (req, res) => {
     return res.status(500).send({
       status: "fail",
       message: "Internal Server Error!",
+    });
+  }
+};
+
+// Remove a connection
+export const removeConnection = async (req, res) => {
+  const { targetUserId } = req.body;
+  const { userId } = req.user;
+
+  try {
+    if (!userId || !targetUserId) {
+      return res
+        .status(400)
+        .json({ status: "fail", message: "UserId or TargetUserId not found!" });
+    }
+
+    const user = await Users.findById(userId);
+    const targetUser = await Users.findById(targetUserId);
+
+    if (!user || !targetUser) {
+      return res
+        .status(404)
+        .json({ status: "fail", message: "User not found" });
+    }
+
+    if (!user.connections.includes(targetUserId)) {
+      return res
+        .status(400)
+        .json({ status: "fail", message: "Not connected with this user" });
+    }
+
+    user.connections = user.connections.filter(
+      (id) => id.toString() !== targetUserId
+    );
+    targetUser.connections = targetUser.connections.filter(
+      (id) => id.toString() !== userId
+    );
+
+    await user.save();
+    await targetUser.save();
+
+    return res
+      .status(200)
+      .json({ status: "success", message: "Connection removed" });
+  } catch (err) {
+    return res.status(500).json({
+      status: "fail",
+      message: "Error removing connection",
+      error: err.message,
+    });
+  }
+};
+
+// Withdraw a sent connection request
+export const withdrawConnectionRequest = async (req, res) => {
+  const { targetUserId } = req.body;
+  const { userId } = req.user;
+
+  try {
+    if (!userId || !targetUserId) {
+      return res
+        .status(400)
+        .json({ status: "fail", message: "UserId or TargetUserId not found!" });
+    }
+
+    const user = await Users.findById(userId);
+    const targetUser = await Users.findById(targetUserId);
+
+    if (!user || !targetUser) {
+      return res
+        .status(404)
+        .json({ status: "fail", message: "User not found" });
+    }
+
+    user.sendedConnectionRequests = user.sendedConnectionRequests.filter(
+      (id) => id.toString() !== targetUserId
+    );
+
+    targetUser.connectionRequests = targetUser.connectionRequests.filter(
+      (id) => id.toString() !== userId
+    );
+
+    await user.save();
+    await targetUser.save();
+
+    return res
+      .status(200)
+      .json({ status: "success", message: "Connection request withdrawn" });
+  } catch (err) {
+    return res.status(500).json({
+      status: "fail",
+      message: "Error withdrawing request",
+      error: err.message,
+    });
+  }
+};
+
+// Get user's connections list
+export const getConnections = async (req, res) => {
+  const { userId } = req.user;
+
+  try {
+    const user = await Users.findById(userId).populate(
+      "connections",
+      "fullName profileUrl headline city country"
+    );
+
+    if (!user) {
+      return res
+        .status(404)
+        .json({ status: "fail", message: "User not found" });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      connections: user.connections,
+      connectionsCount: user.connections.length,
+      followersCount: user.followers.length,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      status: "fail",
+      message: "Error fetching connections",
+      error: err.message,
     });
   }
 };

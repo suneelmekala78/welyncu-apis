@@ -6,6 +6,7 @@ import {
   sendVerificationEmail,
 } from "../helper/email.js";
 import crypto from "crypto";
+import JWT from "jsonwebtoken";
 
 export const register = async (req, res) => {
   const { fullName, number, email, password } = req.body;
@@ -111,7 +112,7 @@ export const login = async (req, res) => {
       });
     }
 
-    const user = await Users.findOne({ email });
+    const user = await Users.findOne({ email }).select("+password +refreshToken");
 
     if (!user) {
       return res.status(404).json({ status: "fail", message: "User not found!" });
@@ -138,11 +139,13 @@ export const login = async (req, res) => {
     user.refreshToken = refreshToken;
     await user.save();
 
+    const isProd = process.env.NODE_ENV === "production";
+
     // Send the access token and set the refresh token in HTTP-only cookie
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "Strict",
+      secure: isProd,
+      sameSite: isProd ? "none" : "lax",
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
@@ -245,10 +248,12 @@ export const resetPassword = async (req, res) => {
 };
 
 export const logout = (req, res) => {
+  const isProd = process.env.NODE_ENV === "production";
+
   res.clearCookie("refreshToken", {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "Strict",
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
   });
   return res.status(200).send({ status: "success", message: "Logged out successfully" });
 };
@@ -261,7 +266,7 @@ export const refreshToken = async (req, res) => {
       return res.status(403).send({ status: "fail", message: "No token provided!" });
     }
 
-    const user = await Users.findOne({ refreshToken });
+    const user = await Users.findOne({ refreshToken }).select("+refreshToken");
 
     if (!user) {
       return res.status(403).send({ status: "fail", message: "Invalid token!" });

@@ -7,6 +7,7 @@ import {
   addEducation,
   addExperience,
   addProfilePic,
+  addReview,
   addSkills,
   deleteEducation,
   deleteExperience,
@@ -15,12 +16,15 @@ import {
   editExperience,
   followUser,
   getConnectionRequests,
+  getConnections,
   getCurrentUser,
   getUser,
   getUsers,
   rejectConnectionRequest,
+  removeConnection,
   sendConnectionRequest,
   unfollowUser,
+  withdrawConnectionRequest,
 } from "../controllers/userController.js"; 
 import multer from "multer";
 import userAuth from "../middleware/authMiddleware.js";
@@ -45,8 +49,12 @@ router.post("/add-skills", userAuth, addSkills);
 router.post("/send-connection-requist", userAuth, sendConnectionRequest);
 router.post("/accept-connection-requist", userAuth, acceptConnectionRequest);
 router.post("/ignore-connection-requist", userAuth, rejectConnectionRequest);
+router.post("/remove-connection", userAuth, removeConnection);
+router.post("/withdraw-connection-requist", userAuth, withdrawConnectionRequest);
 router.post("/follow-user", userAuth, followUser);
 router.post("/unfollow-user", userAuth, unfollowUser);
+router.post("/add-review", userAuth, addReview);
+router.get("/connections", userAuth, getConnections);
 
 
 router.put("/edit-details", userAuth, addDetails);

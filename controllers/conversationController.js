@@ -16,6 +16,18 @@ export const createConversation = async (req, res) => {
         .json({ status: "fail", message: "Provide valid credential!" });
     }
 
+    const existingConversation = await Conversation.findOne({
+      members: { $all: [senderId, receiverId] },
+    });
+
+    if (existingConversation) {
+      return res.status(200).json({
+        status: "success",
+        message: "Conversation already exists",
+        savedConversation: existingConversation,
+      });
+    }
+
     const newConversation = new Conversation({
       members: [senderId, receiverId],
     });

@@ -4,6 +4,7 @@ import mongoose, { Schema } from "mongoose";
 const postSchema = new mongoose.Schema( 
   {
     user: { type: Schema.Types.ObjectId, ref: "Users" },
+    postType: { type: String, enum: ["post", "poll"], default: "post" },
     style: { type: String },
     caption: { type: String },
     media: [
@@ -14,9 +15,19 @@ const postSchema = new mongoose.Schema(
           enum: ["image", "video", "audio", "pdf"],
           required: true,
         },
-        thumbnail: { type: String }, // Optional thumbnail for videos
+        thumbnail: { type: String },
       },
     ],
+    poll: {
+      question: { type: String },
+      options: [
+        {
+          text: { type: String },
+          votes: [{ type: Schema.Types.ObjectId, ref: "Users" }],
+        },
+      ],
+      expiresAt: { type: Date },
+    },
     likes: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     shares: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     comments: [

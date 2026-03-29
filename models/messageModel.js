@@ -1,6 +1,5 @@
 import mongoose from "mongoose";
 
-//schema
 const messageSchema = new mongoose.Schema(
   {
     conversationId: {
@@ -12,6 +11,29 @@ const messageSchema = new mongoose.Schema(
     text: {
       type: String,
     },
+    mediaUrl: {
+      type: String, // S3 URL for image/video/file
+    },
+    mediaType: {
+      type: String, // "image", "video", "file"
+    },
+    reactions: [
+      {
+        user: { type: String },
+        emoji: { type: String },
+      },
+    ],
+    isEdited: {
+      type: Boolean,
+      default: false,
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+    deletedFor: [
+      { type: String }, // userIds who chose "delete for me"
+    ],
   },
   { timestamps: true }
 );

@@ -7,6 +7,13 @@ const pageSchema = new mongoose.Schema(
       type: String,
       required: [true, "First Name is Required!"],
     },
+    welyncuLink: {
+      type: String,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+    },
     logo: {
       type: String,
       default:

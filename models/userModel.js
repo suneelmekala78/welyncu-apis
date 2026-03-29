@@ -20,7 +20,7 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: [true, "Password is Required!"],
       minlength: [6, "Password length should be more than 6 characters"],
-      select: true,
+      select: false,
     },
     profileUrl: {
       type: String,
@@ -45,7 +45,7 @@ const userSchema = new mongoose.Schema(
     reviews: { type: Array },
     links: { type: Array },
     badges: { type: Array },
-    coins: { type: Number, default: 50 },
+    coins: { type: Number, default: 100 },
     followers: [{ type: Schema.Types.ObjectId, ref: "Users" }],
     followings: [{ type: Schema.Types.ObjectId, ref: "Users" }],
     connections: [{ type: Schema.Types.ObjectId, ref: "Users" }],
@@ -61,6 +61,7 @@ const userSchema = new mongoose.Schema(
     otpExpiresAt: { type: Date },
     resetPasswordToken: String,
     resetPasswordExpiresAt: Date,
+    refreshToken: { type: String, select: false },
     createdAt: { type: Date, default: Date.now },
   },
   { timestamps: true, default: 0 }

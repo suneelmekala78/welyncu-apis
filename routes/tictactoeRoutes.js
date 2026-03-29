@@ -1,10 +1,23 @@
 import express from "express";
-import { acceptInvitation, finishGame, inviteFriend } from "../controllers/tictactoeController.js";
+import {
+  createGame,
+  acceptGame,
+  rejectGame,
+  getGame,
+  getMyGames,
+  getPendingInvitations,
+  finishGame,
+} from "../controllers/tictactoeController.js";
+import userAuth from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.post("/invite-friend", inviteFriend);
-router.post("/accept-invitation", acceptInvitation);
-router.post("/finish-game", finishGame);
+router.post("/create", userAuth, createGame);
+router.post("/accept", userAuth, acceptGame);
+router.post("/reject", userAuth, rejectGame);
+router.post("/finish", userAuth, finishGame);
+router.get("/my-games", userAuth, getMyGames);
+router.get("/pending", userAuth, getPendingInvitations);
+router.get("/:id", userAuth, getGame);
 
-export default router; 
+export default router;

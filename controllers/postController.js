@@ -41,12 +41,7 @@ export const createPost = async (req, res, next) => {
 
     // Create the post
     const newPost = new Posts({
-      user: {
-        _id: userId,
-        fullName: postUser?.fullName,
-        headline: postUser?.headline,
-        profileUrl: postUser?.profileUrl,
-      }, // Assuming req.user.id is populated with the authenticated user's ID
+      user: userId,
       caption,
       style,
       media: mediaFiles,
@@ -75,7 +70,7 @@ export const getPosts = async (req, res, next) => {
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
-      sucess: "success",
+      status: "success",
       message: "Posts fetched successfully",
       data: allPosts,
     });
@@ -90,63 +85,68 @@ export const getPost = async (req, res, next) => {
     const { id } = req.params;
 
     const post = await Posts.findById(id).populate({
-      path: "userId",
-      select: "firstName lastName location profileUrl -password",
+      path: "user",
+      select: "fullName profileUrl headline",
     });
-    // .populate({
-    //   path: "comments",
-    //   populate: {
-    //     path: "userId",
-    //     select: "firstName lastName location profileUrl -password",
-    //   },
-    //   options: {
-    //     sort: "-_id",
-    //   },
-    // })
-    // .populate({
-    //   path: "comments",
-    //   populate: {
-    //     path: "replies.userId",
-    //     select: "firstName lastName location profileUrl -password",
-    //   },
-    // });
+
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
 
     res.status(200).json({
-      sucess: true,
-      message: "successfully",
+      status: "success",
       data: post,
     });
   } catch (error) {
     console.log(error);
-    res.status(404).json({ message: error.message });
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
-export const updatePost = async (req, res, next) => {
+export const editPost = async (req, res) => {
   try {
     const { id } = req.params;
+    const { caption } = req.body;
+    const userId = req.user.userId;
 
-    await Posts.findByIdAndDelete(id);
+    const post = await Posts.findById(id);
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
+    if (post.user.toString() !== userId) {
+      return res.status(403).json({ status: "fail", message: "Not authorized" });
+    }
+
+    post.caption = caption !== undefined ? caption : post.caption;
+    await post.save();
+
+    const updated = await Posts.findById(id).populate({
+      path: "user",
+      select: "fullName profileUrl headline",
+    });
 
     res.status(200).json({
-      success: true,
-      message: "Deleted successfully",
+      status: "success",
+      message: "Post updated",
+      data: updated,
     });
   } catch (error) {
     console.log(error);
-    res.status(404).json({ message: error.message });
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
 export const deletePost = async (req, res, next) => {
   try {
     const { id } = req.params;
+    const userId = req.user.userId;
 
-    if (!id) {
-      return res.status(404).json({
-        status: "fail",
-        message: "Deletion failed!",
-      });
+    const post = await Posts.findById(id);
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
+    if (post.user.toString() !== userId) {
+      return res.status(403).json({ status: "fail", message: "Not authorized" });
     }
 
     await Posts.findByIdAndDelete(id);
@@ -157,7 +157,7 @@ export const deletePost = async (req, res, next) => {
     });
   } catch (error) {
     console.log(error);
-    res.status(404).json({ status: "fail", message: error.message });
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
@@ -165,199 +165,185 @@ export const getUserPosts = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    const post = await Posts.find({ userId: id })
+    const posts = await Posts.find({ user: id })
       .populate({
-        path: "userId",
-        select: "firstName lastName location profileUrl -password",
+        path: "user",
+        select: "fullName profileUrl headline",
       })
       .sort({ _id: -1 });
 
     res.status(200).json({
-      sucess: true,
-      message: "Fetched posts successfully",
-      data: post,
+      status: "success",
+      data: posts,
     });
   } catch (error) {
     console.log(error);
-    res.status(404).json({ message: error.message });
-  }
-};
-
-export const getComments = async (req, res, next) => {
-  try {
-    const { postId } = req.params;
-
-    const postComments = await Comments.find({ postId })
-      .populate({
-        path: "userId",
-        select: "firstName lastName location profileUrl -password",
-      })
-      .populate({
-        path: "replies.userId",
-        select: "firstName lastName location profileUrl -password",
-      })
-      .sort({ _id: -1 });
-
-    res.status(200).json({
-      sucess: true,
-      message: "successfully",
-      data: postComments,
-    });
-  } catch (error) {
-    console.log(error);
-    res.status(404).json({ message: error.message });
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
 export const likePost = async (req, res, next) => {
   try {
-    const { userId } = req.body.user;
+    const userId = req.user.userId;
     const { id } = req.params;
 
     const post = await Posts.findById(id);
-
-    const index = post.likes.findIndex((pid) => pid === String(userId));
-
-    if (index === -1) {
-      post.likes.push(userId);
-    } else {
-      post.likes = post.likes.filter((pid) => pid !== String(userId));
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
     }
 
-    const newPost = await Posts.findByIdAndUpdate(id, post, {
-      new: true,
-    });
+    const alreadyLiked = post.likes.some((lid) => lid.toString() === userId);
+
+    if (alreadyLiked) {
+      post.likes = post.likes.filter((lid) => lid.toString() !== userId);
+    } else {
+      post.likes.push(userId);
+    }
+
+    await post.save();
 
     res.status(200).json({
-      sucess: true,
-      message: "successfully",
-      data: newPost,
+      status: "success",
+      data: post,
     });
   } catch (error) {
     console.log(error);
-    res.status(404).json({ message: error.message });
-  }
-};
-
-export const likePostComment = async (req, res, next) => {
-  const { userId } = req.body.user;
-  const { id, rid } = req.params;
-
-  try {
-    if (rid === undefined || rid === null || rid === `false`) {
-      const comment = await Comments.findById(id);
-
-      const index = comment.likes.findIndex((el) => el === String(userId));
-
-      if (index === -1) {
-        comment.likes.push(userId);
-      } else {
-        comment.likes = comment.likes.filter((i) => i !== String(userId));
-      }
-
-      const updated = await Comments.findByIdAndUpdate(id, comment, {
-        new: true,
-      });
-
-      res.status(201).json(updated);
-    } else {
-      const replyComments = await Comments.findOne(
-        { _id: id },
-        {
-          replies: {
-            $elemMatch: {
-              _id: rid,
-            },
-          },
-        }
-      );
-
-      const index = replyComments?.replies[0]?.likes.findIndex(
-        (i) => i === String(userId)
-      );
-
-      if (index === -1) {
-        replyComments.replies[0].likes.push(userId);
-      } else {
-        replyComments.replies[0].likes = replyComments.replies[0]?.likes.filter(
-          (i) => i !== String(userId)
-        );
-      }
-
-      const query = { _id: id, "replies._id": rid };
-
-      const updated = {
-        $set: {
-          "replies.$.likes": replyComments.replies[0].likes,
-        },
-      };
-
-      const result = await Comments.updateOne(query, updated, { new: true });
-
-      res.status(201).json(result);
-    }
-  } catch (error) {
-    console.log(error);
-    res.status(404).json({ message: error.message });
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
 export const commentPost = async (req, res, next) => {
   try {
-    const { comment, from } = req.body;
-    const { userId } = req.body.user;
+    const userId = req.user.userId;
     const { id } = req.params;
+    const { text } = req.body;
 
-    if (comment === null) {
-      return res.status(404).json({ message: "Comment is required." });
+    if (!text) {
+      return res.status(400).json({ status: "fail", message: "Comment text is required" });
     }
 
-    const newComment = new Comments({ comment, from, userId, postId: id });
+    const user = await Users.findById(userId).select("fullName profileUrl");
+    if (!user) {
+      return res.status(404).json({ status: "fail", message: "User not found" });
+    }
 
-    await newComment.save();
-
-    //updating the post with the comments id
     const post = await Posts.findById(id);
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
 
-    post.comments.push(newComment._id);
-
-    const updatedPost = await Posts.findByIdAndUpdate(id, post, {
-      new: true,
+    post.comments.push({
+      user: { _id: userId, fullName: user.fullName, profileUrl: user.profileUrl },
+      text,
     });
 
-    res.status(201).json(newComment);
+    await post.save();
+
+    res.status(201).json({
+      status: "success",
+      data: post,
+    });
   } catch (error) {
     console.log(error);
-    res.status(404).json({ message: error.message });
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
-export const replyPostComment = async (req, res, next) => {
-  const { userId } = req.body.user;
-  const { comment, replyAt, from } = req.body;
-  const { id } = req.params;
-
-  if (comment === null) {
-    return res.status(404).json({ message: "Comment is required." });
-  }
-
+export const editComment = async (req, res) => {
   try {
-    const commentInfo = await Comments.findById(id);
+    const userId = req.user.userId;
+    const { id, commentId } = req.params;
+    const { text } = req.body;
 
-    commentInfo.replies.push({
-      comment,
-      replyAt,
-      from,
-      userId,
-      created_At: Date.now(),
-    });
+    const post = await Posts.findById(id);
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
 
-    commentInfo.save();
+    const comment = post.comments.id(commentId);
+    if (!comment) {
+      return res.status(404).json({ status: "fail", message: "Comment not found" });
+    }
+    if (comment.user._id.toString() !== userId) {
+      return res.status(403).json({ status: "fail", message: "Not authorized" });
+    }
 
-    res.status(200).json(commentInfo);
+    comment.text = text;
+    await post.save();
+
+    res.status(200).json({ status: "success", data: post });
   } catch (error) {
     console.log(error);
-    res.status(404).json({ message: error.message });
+    res.status(500).json({ status: "fail", message: error.message });
+  }
+};
+
+export const deleteComment = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const { id, commentId } = req.params;
+
+    const post = await Posts.findById(id);
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
+
+    const comment = post.comments.id(commentId);
+    if (!comment) {
+      return res.status(404).json({ status: "fail", message: "Comment not found" });
+    }
+    // Allow comment owner or post owner to delete
+    if (comment.user._id.toString() !== userId && post.user.toString() !== userId) {
+      return res.status(403).json({ status: "fail", message: "Not authorized" });
+    }
+
+    post.comments.pull(commentId);
+    await post.save();
+
+    res.status(200).json({ status: "success", message: "Comment deleted", data: post });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ status: "fail", message: error.message });
+  }
+};
+
+export const reportPost = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { reason } = req.body;
+
+    const post = await Posts.findById(id);
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
+
+    // In a production app, store reports in a separate collection.
+    // For now, acknowledge the report.
+    res.status(200).json({ status: "success", message: "Post reported. We will review it." });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ status: "fail", message: error.message });
+  }
+};
+
+export const reportComment = async (req, res) => {
+  try {
+    const { id, commentId } = req.params;
+
+    const post = await Posts.findById(id);
+    if (!post) {
+      return res.status(404).json({ status: "fail", message: "Post not found" });
+    }
+
+    const comment = post.comments.id(commentId);
+    if (!comment) {
+      return res.status(404).json({ status: "fail", message: "Comment not found" });
+    }
+
+    res.status(200).json({ status: "success", message: "Comment reported. We will review it." });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
@@ -385,5 +371,84 @@ export const updatePostUser = async (req, res) => {
   } catch (error) {
     console.error("Error updating post user id:", error);
     res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+export const createPoll = async (req, res) => {
+  try {
+    const { question, options, caption, duration } = req.body;
+    const { userId } = req.user;
+
+    if (!question || !options || options.length < 2) {
+      return res
+        .status(400)
+        .json({ status: "fail", message: "Question and at least 2 options are required!" });
+    }
+
+    const expiresAt = duration
+      ? new Date(Date.now() + duration * 60 * 60 * 1000)
+      : new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    const newPost = new Posts({
+      user: userId,
+      postType: "poll",
+      caption: caption || "",
+      poll: {
+        question,
+        options: options.map((text) => ({ text, votes: [] })),
+        expiresAt,
+      },
+    });
+
+    const savedPost = await newPost.save();
+    const populated = await Posts.findById(savedPost._id).populate({
+      path: "user",
+      select: "_id fullName profileUrl headline",
+    });
+
+    res.status(200).json({
+      status: "success",
+      message: "Poll created successfully",
+      data: populated,
+    });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ status: "fail", message: error.message });
+  }
+};
+
+export const votePoll = async (req, res) => {
+  try {
+    const { optionIndex } = req.body;
+    const userId = req.user.userId;
+    const post = await Posts.findById(req.params.id);
+
+    if (!post || post.postType !== "poll") {
+      return res.status(404).json({ status: "fail", message: "Poll not found" });
+    }
+
+    if (post.poll.expiresAt && new Date() > post.poll.expiresAt) {
+      return res.status(400).json({ status: "fail", message: "Poll has expired" });
+    }
+
+    // Remove any previous vote by this user
+    post.poll.options.forEach((opt) => {
+      opt.votes = opt.votes.filter((v) => v.toString() !== userId);
+    });
+
+    // Add vote to selected option
+    if (optionIndex >= 0 && optionIndex < post.poll.options.length) {
+      post.poll.options[optionIndex].votes.push(userId);
+    }
+
+    await post.save();
+
+    res.status(200).json({
+      status: "success",
+      data: post,
+    });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ status: "fail", message: error.message });
   }
 };
