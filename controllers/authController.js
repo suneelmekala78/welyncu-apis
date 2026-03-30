@@ -14,7 +14,7 @@ export const register = async (req, res) => {
   try {
     if (!fullName || !number || !email || !password) {
       return res
-        .status(404)
+        .status(400)
         .json({ status: "fail", message: "Provide all fields!" });
     }
 
@@ -29,7 +29,7 @@ export const register = async (req, res) => {
 
     if (userExist) {
       return res
-        .status(404)
+        .status(409)
         .json({ status: "fail", message: "Email Address already exists!" });
     }
 
@@ -49,10 +49,10 @@ export const register = async (req, res) => {
     });
 
     //send email verificatuon to user
-    sendVerificationEmail(user, res);
+    await sendVerificationEmail(user, res);
   } catch (error) {
     console.log(error);
-    return res.status(404).json({ status: "fail", message: error.message });
+    return res.status(500).json({ status: "fail", message: error.message });
   }
 };
 
@@ -166,7 +166,7 @@ export const ForgotPassword = async (req, res) => {
     const { email } = req.body;
 
     if (!email) {
-      return res.status(404).send({ status: "fail", message: "Enter email!" });
+      return res.status(400).send({ status: "fail", message: "Enter email!" });
     }
 
     const user = await Users.findOne({ email });
@@ -187,14 +187,19 @@ export const ForgotPassword = async (req, res) => {
     await user.save();
 
     //send email verification to user
-    sendPasswordResetEmail(
+    const appUrl =
+      process.env.APP_URL ||
+      (process.env.CORS_ORIGIN || "").split(",")[0] ||
+      "http://localhost:3000";
+
+    await sendPasswordResetEmail(
       user,
-      `${process.env.APP_URL}/reset-password/${resetToken}`,
+      `${appUrl}/reset-password/${resetToken}`,
       res
     );
   } catch (error) {
     console.log(error);
-    return res.status(504).send({ status: "fail", message: "Server Error!" });
+    return res.status(500).send({ status: "fail", message: "Server Error!" });
   }
 };
 

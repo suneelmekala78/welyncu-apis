@@ -10,8 +10,23 @@ dotenv.config();
 
 const { AUTH_EMAIL, AUTH_PASSWORD } = process.env;
 
+const smtpPort = Number(process.env.SMTP_PORT || 465);
+const smtpSecure =
+  process.env.SMTP_SECURE !== undefined
+    ? process.env.SMTP_SECURE === "true"
+    : smtpPort === 465;
+
+const connectionTimeout = Number(process.env.SMTP_CONNECTION_TIMEOUT || 15000);
+const greetingTimeout = Number(process.env.SMTP_GREETING_TIMEOUT || 10000);
+const socketTimeout = Number(process.env.SMTP_SOCKET_TIMEOUT || 20000);
+
 let transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
+  host: process.env.SMTP_HOST || "smtp.gmail.com",
+  port: smtpPort,
+  secure: smtpSecure,
+  connectionTimeout,
+  greetingTimeout,
+  socketTimeout,
   auth: {
     user: AUTH_EMAIL,
     pass: AUTH_PASSWORD,
@@ -33,24 +48,19 @@ export const sendVerificationEmail = async (user, res) => {
     category: "Email Verification",
   };
 
-  try { 
-    transporter
-      .sendMail(mailOptions)
-      .then(() => {
-        return res.status(201).send({
-          status: "success",
-          message: "OTP has been sent to your mail.",
-        });
-      })
-      .catch((err) => {
-        console.log(err);
-        return res
-          .status(404)
-          .send({ status: "fail", message: "Something went wrong!" });
-      });
+  try {
+    await transporter.sendMail(mailOptions);
+
+    return res.status(201).send({
+      status: "success",
+      message: "OTP has been sent to your mail.",
+    });
   } catch (error) {
-    console.log(error);
-    return res.status(400).send({ status: "fail", message: error.message });
+    console.log("Failed to send verification email:", error);
+    return res.status(503).send({
+      status: "fail",
+      message: "Unable to send verification email right now. Please try again.",
+    });
   }
 };
 
@@ -70,25 +80,18 @@ export const sendPasswordResetEmail = async (user, resetUrl, res) => {
   };
 
   try {
-    transporter
-      .sendMail(mailOptions)
-      .then(() => {
-        return res.status(201).send({
-          status: "success",
-          message: "OTP has been sent to your mail.",
-        });
-      })
-      .catch((err) => {
-        console.log(err);
-        return res
-          .status(404)
-          .send({ status: "fail", message: "Something went wrong!" });
-      });
+    await transporter.sendMail(mailOptions);
+
+    return res.status(201).send({
+      status: "success",
+      message: "OTP has been sent to your mail.",
+    });
   } catch (error) {
-    console.log(error);
-    return res
-      .status(404)
-      .send({ status: "fail", message: "Something went wrong!" });
+    console.log("Failed to send password reset email:", error);
+    return res.status(503).send({
+      status: "fail",
+      message: "Unable to send password reset email right now. Please try again.",
+    });
   }
 };
 
@@ -104,24 +107,17 @@ export const sendResetSuccessEmail = async (user, res) => {
   };
 
   try {
-    transporter
-      .sendMail(mailOptions)
-      .then(() => {
-        return res.status(200).send({
-          status: "success",
-          message: "Password changed successfully.",
-        });
-      })
-      .catch((err) => {
-        console.log(err);
-        return res
-          .status(404)
-          .send({ status: "fail", message: "Something went wrong!" });
-      });
+    await transporter.sendMail(mailOptions);
+
+    return res.status(200).send({
+      status: "success",
+      message: "Password changed successfully.",
+    });
   } catch (error) {
-    console.log(error);
-    return res
-      .status(404)
-      .send({ status: "fail", message: "Something went wrong!" });
+    console.log("Failed to send reset success email:", error);
+    return res.status(503).send({
+      status: "fail",
+      message: "Password changed, but confirmation email could not be sent.",
+    });
   }
 };
